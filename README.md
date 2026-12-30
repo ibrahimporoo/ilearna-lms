@@ -11,6 +11,17 @@ Zero-key demo: seeded in-memory data, real API routes, repository layer,
 API-enforced permissions. No accounts, payments or emails are faked —
 checkout is labelled demo and campaigns are queued.
 
+## Design
+
+American/German SaaS style (Linear/Stripe/Udemy clarity meets German precision):
+light airy theme, Inter + IBM Plex Sans Arabic, one teal accent with amber
+sparingly, generous whitespace, rounded-2xl cards with subtle borders/shadows,
+sticky navbar with prominent search, explore-first home (hero search, industry
+tiles, featured courses, Basic→Advanced→Expert track progression, how-it-works),
+filter chips with result counts, two-column course detail with sticky enroll
+card, shadcn-like hand-rolled components (no UI dependency), AA contrast,
+focus-visible rings, reduced-motion support, full RTL mirroring.
+
 ## Run
 
 ```bash

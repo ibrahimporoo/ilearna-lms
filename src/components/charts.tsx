@@ -2,10 +2,10 @@
 export function BarChart({ data, color = "#0d9488" }: { data: { label: string; value: number }[]; color?: string }) {
   const max = Math.max(1, ...data.map((d) => d.value));
   return (<div className="space-y-2">{data.map((d) => (
-    <div key={d.label} className="flex items-center gap-2 text-xs">
-      <span className="w-32 shrink-0 truncate text-slate-600">{d.label}</span>
+    <div key={d.label} className="flex items-center gap-3 text-sm">
+      <span className="w-36 shrink-0 truncate font-medium text-slate-600">{d.label}</span>
       <svg className="h-4 flex-1" viewBox="0 0 100 10" preserveAspectRatio="none" role="img" aria-label={`${d.label}: ${d.value}`}>
-        <rect width="100" height="10" rx="2" fill="#e2e8f0" /><rect width={(d.value / max) * 100} height="10" rx="2" fill={color} />
+        <rect width="100" height="10" rx="2" fill="#f5f5f4" /><rect width={(d.value / max) * 100} height="10" rx="2" fill={color} />
       </svg><span className="w-12 text-end font-semibold">{d.value.toLocaleString()}</span>
     </div>))}</div>);
 }
@@ -13,8 +13,8 @@ export function LineChart({ data }: { data: number[] }) {
   const max = Math.max(...data), min = Math.min(...data);
   const pts = data.map((v, i) => `${(i / (data.length - 1)) * 100},${36 - ((v - min) / Math.max(1, max - min)) * 30}`).join(" ");
   return (<svg viewBox="0 0 100 40" className="h-28 w-full" role="img" aria-label={`Sales trend ${data.join(", ")}`}>
-    <polyline points={pts} fill="none" stroke="#f59e0b" strokeWidth="2.5" strokeLinejoin="round" />
-    {data.map((v, i) => <circle key={i} cx={(i / (data.length - 1)) * 100} cy={36 - ((v - min) / Math.max(1, max - min)) * 30} r="1.8" fill="#0b2440" />)}
+    <polyline points={pts} fill="none" stroke="#0f766e" strokeWidth="2.5" strokeLinejoin="round" />
+    {data.map((v, i) => <circle key={i} cx={(i / (data.length - 1)) * 100} cy={36 - ((v - min) / Math.max(1, max - min)) * 30} r="1.8" fill="#f59e0b" />)}
   </svg>);
 }
 export function Donut({ parts }: { parts: { label: string; value: number; color: string }[] }) {

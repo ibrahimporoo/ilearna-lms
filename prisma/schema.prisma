@@ -1,0 +1,519 @@
+// iLearna LMS — production data model (PostgreSQL).
+// Demo mode runs seeded in-memory behind the same repository interface
+// (src/lib/repository.ts); this schema is the production path (docs/ARCHITECTURE.md).
+// Prisma 7: connection URL lives in prisma.config.ts. Money = integer cents.
+// Localized copy uses explicit *En/*Ar/*De columns for searchable titles and
+// JSONB only where shape is genuinely free-form (campaign segment rules).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  ADMIN
+  OPERATION
+  STUDENT
+  INSTRUCTOR
+  CONSULTANT
+}
+
+enum ApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  REVISE
+}
+
+enum CourseKind {
+  RECORDED
+  LIVE
+}
+
+enum ServiceMode {
+  RECORDED
+  ONE_TO_ONE
+  SMALL_GROUP
+}
+
+enum Level {
+  BASIC
+  ADVANCED
+  EXPERT
+}
+
+enum TicketStatus {
+  REQUESTED
+  SCHEDULED
+  IN_PROGRESS
+  DONE
+  CANCELLED
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  REFUNDED
+  FAILED
+}
+
+model User {
+  id             String              @id @default(cuid())
+  email          String              @unique
+  emailVerified  DateTime?
+  name           String
+  role           Role                @default(STUDENT)
+  titleEn        String?
+  titleAr        String?
+  titleDe        String?
+  bioEn          String?
+  bioAr          String?
+  bioDe          String?
+  introVideoUrl  String? // Mux / Cloudflare Stream playback id in production
+  hourlyRateCents Int? // consultants
+  locale         String              @default("en")
+  marketingOptIn Boolean             @default(false)
+  createdAt      DateTime            @default(now())
+  accounts       Account[]
+  sessions       Session[]
+  courses        Course[]            @relation("CourseInstructor")
+  liveOfferings  InstructorLiveCourse[]
+  availability   Availability[]
+  enrollments    Enrollment[]
+  cartItems      CartItem[]
+  favorites      Favorite[]
+  reviews        Review[]
+  services       ConsultantService[]
+  ticketsAsRequester Ticket[]        @relation("TicketRequester")
+  ticketsAsConsultant Ticket[]       @relation("TicketConsultant")
+  blogs          Blog[]
+  questions      Question[]
+  answers        Answer[]
+  notifications  Notification[]
+  instructorRequests InstructorRequest[]
+  trackInstructors TrackInstructor[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String // google | facebook | apple | linkedin | credentials
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Industry {
+  id      String   @id @default(cuid())
+  slug    String   @unique
+  nameEn  String
+  nameAr  String
+  nameDe  String
+  courses Course[]
+  tracks  Track[]
+  blogs   Blog[]
+  questions Question[]
+}
+
+model Field {
+  id      String   @id @default(cuid())
+  slug    String   @unique
+  nameEn  String
+  nameAr  String
+  nameDe  String
+  courses Course[]
+  tracks  Track[]
+  blogs   Blog[]
+  questions Question[]
+}
+
+model Course {
+  id              String         @id @default(cuid())
+  kind            CourseKind
+  serviceMode     ServiceMode    @default(RECORDED)
+  titleEn         String
+  titleAr         String
+  titleDe         String
+  descriptionEn   String         @default("")
+  descriptionAr   String         @default("")
+  descriptionDe   String         @default("")
+  industryId      String
+  fieldId         String
+  level           Level          @default(BASIC)
+  instructorId    String? // recorded: author; live: null (designed by operation)
+  priceCents      Int            @default(0)
+  currency        String         @default("EUR")
+  discountPercent Int?
+  discountUntil   DateTime?
+  freeUntil       DateTime? // time-limited free window, never open-ended
+  hours           Float          @default(0)
+  status          ApprovalStatus @default(PENDING)
+  reviewNote      String?
+  featured        Boolean        @default(false)
+  meetingProvider String? // zoom | google-meet
+  meetingLink     String? // managed by operation, shown to enrolled students only
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  industry        Industry       @relation(fields: [industryId], references: [id])
+  field           Field          @relation(fields: [fieldId], references: [id])
+  instructor      User?          @relation("CourseInstructor", fields: [instructorId], references: [id])
+  topics          Topic[] // live courses only
+  providers       InstructorLiveCourse[]
+  trackLevels     TrackLevelCourse[]
+  enrollments     Enrollment[]
+  meetingSessions MeetingSession[]
+
+  @@index([kind, status, industryId, fieldId])
+}
+
+model Topic {
+  id       String @id @default(cuid())
+  courseId String
+  titleEn  String
+  titleAr  String
+  titleDe  String
+  hours    Float
+  position Int    @default(0)
+  course   Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+}
+
+/// Instructor selects which operation-designed live courses they provide.
+model InstructorLiveCourse {
+  instructorId String
+  courseId     String
+  instructor   User   @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+  course       Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([instructorId, courseId])
+}
+
+model Availability {
+  id        String   @id @default(cuid())
+  userId    String
+  weekday   Int // 0=Sunday .. 6=Saturday (calendar + list views)
+  fromTime  String // "18:00" in user timezone
+  toTime    String
+  timezone  String   @default("Africa/Cairo")
+  note      String?
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Track {
+  id            String         @id @default(cuid())
+  titleEn       String
+  titleAr       String
+  titleDe       String
+  descriptionEn String         @default("")
+  descriptionAr String         @default("")
+  descriptionDe String         @default("")
+  industryId    String
+  fieldId       String
+  priceCents    Int            @default(0)
+  freeUntil     DateTime?
+  featured      Boolean        @default(false)
+  createdAt     DateTime       @default(now())
+  industry      Industry       @relation(fields: [industryId], references: [id])
+  field         Field          @relation(fields: [fieldId], references: [id])
+  levels        TrackLevel[]
+  instructors   TrackInstructor[]
+  enrollments   Enrollment[]
+}
+
+model TrackLevel {
+  id      String             @id @default(cuid())
+  trackId String
+  level   Level
+  track   Track              @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  courses TrackLevelCourse[]
+
+  @@unique([trackId, level])
+}
+
+model TrackLevelCourse {
+  trackLevelId String
+  courseId     String
+  position     Int        @default(0)
+  trackLevel   TrackLevel @relation(fields: [trackLevelId], references: [id], onDelete: Cascade)
+  course       Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@id([trackLevelId, courseId])
+}
+
+model TrackInstructor {
+  trackId      String
+  instructorId String
+  track        Track @relation(fields: [trackId], references: [id], onDelete: Cascade)
+  instructor   User  @relation(fields: [instructorId], references: [id], onDelete: Cascade)
+
+  @@id([trackId, instructorId])
+}
+
+model Enrollment {
+  id           String    @id @default(cuid())
+  userId       String
+  courseId     String?
+  trackId      String?
+  topicIds     String[]  @default([]) // topic booking on a live course
+  enrolledAt   DateTime  @default(now())
+  completedAt  DateTime?
+  accessUntil  DateTime? // null = lifetime (recorded); live/track = completion + 3 months
+  extensions   Int       @default(0)
+  paidCents    Int       @default(0)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  course       Course?   @relation(fields: [courseId], references: [id])
+  track        Track?    @relation(fields: [trackId], references: [id])
+
+  @@index([userId, accessUntil])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  userId          String
+  status          OrderStatus @default(PENDING)
+  totalCents      Int
+  currency        String      @default("EUR")
+  stripeSessionId String?     @unique
+  createdAt       DateTime    @default(now())
+  items           OrderItem[]
+}
+
+model OrderItem {
+  id         String @id @default(cuid())
+  orderId    String
+  itemKind   String // recorded | live | track | topic | extension
+  itemId     String
+  topicIds   String[] @default([])
+  priceCents Int
+  order      Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model CartItem {
+  id       String   @id @default(cuid())
+  userId   String
+  itemKind String
+  itemId   String
+  topicIds String[] @default([])
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Favorite {
+  id         String @id @default(cuid())
+  userId     String
+  targetKind String // course | track | instructor | consultant
+  targetId   String
+  user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, targetKind, targetId])
+}
+
+model Review {
+  id        String   @id @default(cuid())
+  userId    String
+  targetId  String // course or user id
+  rating    Int
+  text      String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([targetId])
+}
+
+model ConsultantService {
+  id              String         @id @default(cuid())
+  consultantId    String
+  titleEn         String
+  titleAr         String
+  titleDe         String
+  descriptionEn   String         @default("")
+  hourlyRateCents Int
+  status          ApprovalStatus @default(PENDING)
+  consultant      User           @relation(fields: [consultantId], references: [id], onDelete: Cascade)
+  tickets         Ticket[]
+}
+
+model Ticket {
+  id           String         @id @default(cuid())
+  requesterId  String
+  consultantId String
+  serviceId    String
+  subject      String
+  status       TicketStatus   @default(REQUESTED)
+  scheduledAt  DateTime?
+  hours        Float          @default(1)
+  createdAt    DateTime       @default(now())
+  requester    User           @relation("TicketRequester", fields: [requesterId], references: [id])
+  consultant   User           @relation("TicketConsultant", fields: [consultantId], references: [id])
+  service      ConsultantService @relation(fields: [serviceId], references: [id])
+  messages     TicketMessage[]
+}
+
+model TicketMessage {
+  id        String   @id @default(cuid())
+  ticketId  String
+  authorId  String
+  text      String
+  createdAt DateTime @default(now())
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+}
+
+model Blog {
+  id         String         @id @default(cuid())
+  authorId   String
+  titleEn    String
+  titleAr    String
+  titleDe    String
+  bodyEn     String
+  bodyAr     String
+  bodyDe     String
+  industryId String
+  fieldId    String
+  hidden     Boolean        @default(false) // operation moderation
+  createdAt  DateTime       @default(now())
+  author     User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  industry   Industry       @relation(fields: [industryId], references: [id])
+  field      Field          @relation(fields: [fieldId], references: [id])
+  comments   BlogComment[]
+  reactions  BlogReaction[]
+
+  @@index([industryId, fieldId, createdAt])
+}
+
+model BlogComment {
+  id        String   @id @default(cuid())
+  blogId    String
+  authorId  String
+  text      String
+  createdAt DateTime @default(now())
+  blog      Blog     @relation(fields: [blogId], references: [id], onDelete: Cascade)
+}
+
+model BlogReaction {
+  blogId String
+  userId String
+  kind   String @default("like")
+  blog   Blog   @relation(fields: [blogId], references: [id], onDelete: Cascade)
+
+  @@id([blogId, userId])
+}
+
+model Question {
+  id         String   @id @default(cuid())
+  authorId   String
+  title      String
+  body       String
+  industryId String
+  fieldId    String
+  tags       String[] @default([])
+  createdAt  DateTime @default(now())
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  industry   Industry @relation(fields: [industryId], references: [id])
+  field      Field    @relation(fields: [fieldId], references: [id])
+  answers    Answer[]
+  votes      Vote[]
+}
+
+model Answer {
+  id         String   @id @default(cuid())
+  questionId String
+  authorId   String
+  text       String
+  createdAt  DateTime @default(now())
+  question   Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  author     User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  votes      Vote[]
+}
+
+model Vote {
+  id         String    @id @default(cuid())
+  userId     String
+  questionId String?
+  answerId   String?
+  value      Int       @default(1)
+  question   Question? @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  answer     Answer?   @relation(fields: [answerId], references: [id], onDelete: Cascade)
+
+  @@index([userId, questionId])
+  @@index([userId, answerId])
+}
+
+model Banner {
+  id       String  @id @default(cuid())
+  titleEn  String
+  titleAr  String
+  titleDe  String
+  targetId String // course or track id
+  active   Boolean @default(true)
+  position Int     @default(0)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  textEn    String
+  textAr    String
+  textDe    String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SupportThread {
+  id        String           @id @default(cuid())
+  userId    String // student/instructor; operation replies in-thread
+  monitored Boolean          @default(true)
+  messages  SupportMessage[]
+}
+
+model SupportMessage {
+  id        String        @id @default(cuid())
+  threadId  String
+  authorId  String
+  text      String
+  createdAt DateTime      @default(now())
+  thread    SupportThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+}
+
+model Campaign {
+  id        String   @id @default(cuid())
+  subject   String
+  segment   String // all-students | instructors | <field>-interested
+  audience  Int      @default(0)
+  status    String   @default("queued") // queued -> sending -> sent (Resend)
+  createdAt DateTime @default(now())
+}
+
+model InstructorRequest {
+  id         String         @id @default(cuid())
+  userId     String
+  motivation String
+  status     ApprovalStatus @default(PENDING)
+  createdAt  DateTime       @default(now())
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model MeetingSession {
+  id            String    @id @default(cuid())
+  courseId      String
+  provider      String // zoom | google-meet
+  joinUrl       String
+  startsAt      DateTime
+  recordingUrl  String? // auto-recording where provider plan allows
+  facilitatedBy String? // operation user id (third participant)
+  course        Course    @relation(fields: [courseId], references: [id], onDelete: Cascade)
+}
